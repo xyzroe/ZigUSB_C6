@@ -48,7 +48,7 @@ static void reportAttribute(uint8_t endpoint, uint16_t clusterID, uint16_t attri
         .address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT,
         .clusterID = clusterID,
         .attributeID = attributeID,
-        .cluster_role = ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+        .direction = ESP_ZB_ZCL_CMD_DIRECTION_TO_CLI,
     };
     esp_zb_zcl_attr_t *value_r = esp_zb_zcl_get_attribute(endpoint, clusterID, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE, attributeID);
     memcpy(value_r->data_p, value, value_length);
@@ -90,7 +90,7 @@ void update_attributes(attribute_t attribute)
 }
 
 /* Task for update all values value */
-void force_update()
+void force_update(void *pvParameters)
 {
     while (1)
     {
@@ -114,6 +114,52 @@ void force_update()
     }
 }
 
+static esp_timer_handle_t identify_timer = NULL;
+static bool identify_active = false;
+static float identify_old_led_hz = 0;
+static bool identify_old_int_led_mode = false;
+
+static void identify_stop(void)
+{
+    if (!identify_active)
+        return;
+    identify_active = false;
+    led_hz = identify_old_led_hz;
+    data.int_led_mode = identify_old_int_led_mode;
+    ESP_LOGI(__func__, "Identify exit");
+}
+
+static void identify_timer_cb(void *arg)
+{
+    identify_stop();
+}
+
+static void identify_start(uint16_t time)
+{
+    if (identify_timer == NULL)
+    {
+        const esp_timer_create_args_t args = {.callback = identify_timer_cb, .name = "identify"};
+        if (esp_timer_create(&args, &identify_timer) != ESP_OK)
+            return;
+    }
+    esp_timer_stop(identify_timer);
+    if (time == 0)
+    {
+        identify_stop();
+        return;
+    }
+    if (!identify_active)
+    {
+        identify_old_led_hz = led_hz;
+        identify_old_int_led_mode = data.int_led_mode;
+        identify_active = true;
+    }
+    /* led_task (always running) picks up the faster blink rate */
+    data.int_led_mode = 1;
+    led_hz = 4;
+    esp_timer_start_once(identify_timer, (uint64_t)time * 1000000ULL);
+}
+
 static esp_err_t zb_attribute_handler(const esp_zb_zcl_set_attr_value_message_t *message)
 {
     esp_err_t ret = ESP_OK;
@@ -127,49 +173,18 @@ static esp_err_t zb_attribute_handler(const esp_zb_zcl_set_attr_value_message_t 
         switch (message->info.cluster)
         {
         case ESP_ZB_ZCL_CLUSTER_ID_IDENTIFY:
-
-            int time = *(int *)message->attribute.data.value;
-            ESP_LOGI(__func__, "Identify pressed, time: %ds", time);
-
-            if (time < 3) // Minimum time is 3 seconds
-            {
-                ESP_LOGW(__func__, "Identify time is too short, setting to 3 seconds");
-                time = 3;
-            }
-
-            float old_led_hz = led_hz;
-            bool old_int_led_mode = data.int_led_mode;
-            data.int_led_mode = 1;
-            led_hz = 4;
-
-            if (ledTaskHandle != NULL)
-            {
-                vTaskDelete(ledTaskHandle);
-                ledTaskHandle = NULL;
-            }
-            xTaskCreate(led_task, "led_task", 4096, NULL, 3, &ledTaskHandle);
-
-            vTaskDelay(time * 1000 / portTICK_PERIOD_MS);
-
-            if (ledTaskHandle != NULL)
-            {
-                vTaskDelete(ledTaskHandle);
-                ledTaskHandle = NULL;
-            }
-            led_hz = old_led_hz;
-            int_led_blink();
-
-            data.int_led_mode = old_int_led_mode;
-
-            uint16_t timer = 0;
-            update_attribute_value(SENSOR_ENDPOINT, ESP_ZB_ZCL_CLUSTER_ID_IDENTIFY, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE, ESP_ZB_ZCL_CMD_IDENTIFY_IDENTIFY_ID, &timer, "Identify");
-
-            ESP_LOGI(__func__, "Identify exit");
+        {
+            /* IdentifyTime is uint16; this callback runs in the Zigbee task, so never block here */
+            uint16_t time = message->attribute.data.value ? *(uint16_t *)message->attribute.data.value : 0;
+            ESP_LOGI(__func__, "Identify, time: %ds", time);
+            identify_start(time);
             break;
+        }
         case ESP_ZB_ZCL_CLUSTER_ID_ON_OFF:
             if (message->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_START_UP_ON_OFF)
             {
-                int value = *(int *)message->attribute.data.value;
+                /* StartUpOnOff is enum8: read exactly one byte */
+                int value = message->attribute.data.value ? *(uint8_t *)message->attribute.data.value : -1;
                 if (value == 0 || value == 1 || value == 2 || value == 255)
                 {
                     ESP_LOGW(__func__, "Power-on behavior %d", value);
@@ -183,11 +198,11 @@ static esp_err_t zb_attribute_handler(const esp_zb_zcl_set_attr_value_message_t 
             }
             if (message->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_ON_TIME)
             {
-                ESP_LOGI(__func__, "On time %d", *(int *)message->attribute.data.value);
+                ESP_LOGI(__func__, "On time %d", *(uint16_t *)message->attribute.data.value);
             }
             if (message->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_OFF_WAIT_TIME)
             {
-                ESP_LOGI(__func__, "Off wait time %d", *(int *)message->attribute.data.value);
+                ESP_LOGI(__func__, "Off wait time %d", *(uint16_t *)message->attribute.data.value);
             }
             break;
         default:
@@ -678,11 +693,12 @@ static void zigbee_config_endpoints_attributes()
 
     /* create cluster list with ota cluster */
 
-    esp_zb_on_off_cluster_cfg_t on_off_cfg = {};
+    /* OnOff must reflect the state already applied by init_outputs() from startUpOnOff */
+    esp_zb_on_off_cluster_cfg_t on_off_cfg = {.on_off = data.USB_state};
     esp_zb_attribute_list_t *esp_zb_on_off_cluster = esp_zb_on_off_cluster_create(&on_off_cfg);
 
-    // uint8_t default_value = 0xff;
-    esp_zb_on_off_cluster_add_attr(esp_zb_on_off_cluster, ESP_ZB_ZCL_ATTR_ON_OFF_START_UP_ON_OFF, &data.start_up_on_off);
+    uint8_t start_up_on_off = (uint8_t)data.start_up_on_off; /* enum8 attribute */
+    esp_zb_on_off_cluster_add_attr(esp_zb_on_off_cluster, ESP_ZB_ZCL_ATTR_ON_OFF_START_UP_ON_OFF, &start_up_on_off);
 
     esp_zb_on_off_cluster_add_attr(esp_zb_on_off_cluster, ESP_ZB_ZCL_ATTR_ON_OFF_ON_TIME, &undefined_value);
     esp_zb_on_off_cluster_add_attr(esp_zb_on_off_cluster, ESP_ZB_ZCL_ATTR_ON_OFF_OFF_WAIT_TIME, &undefined_value);

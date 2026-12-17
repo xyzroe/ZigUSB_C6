@@ -14,7 +14,7 @@ void register_alarm_input();
 static void alarm_input_active_cb(void *arg, void *usr_data);
 static void alarm_input_deactive_cb(void *arg, void *usr_data);
 
-void register_button();
+void register_button(int pin);
 static void button_single_click_cb(void *arg, void *usr_data);
 static void button_long_press_cb(void *arg, void *usr_data);
 

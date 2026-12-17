@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 #include "driver/temperature_sensor.h"
 #include "iot_button.h"
+#include "button_gpio.h"
 #include "ina219.h"
 #include "string.h"
 
@@ -135,22 +136,21 @@ void ext_led_action(int mode)
 
 void register_alarm_input()
 {
-    button_config_t gpio_alarm_cfg = {
-        .type = BUTTON_TYPE_GPIO,
-        .gpio_button_config = {
-            .gpio_num = ALARM_GPIO,
-            .active_level = 0,
-        },
+    const button_config_t gpio_alarm_cfg = {0};
+    const button_gpio_config_t gpio_alarm_gpio_cfg = {
+        .gpio_num = ALARM_GPIO,
+        .active_level = 0,
     };
 
-    button_handle_t gpio_alarm = iot_button_create(&gpio_alarm_cfg);
-    if (NULL == gpio_alarm)
+    button_handle_t gpio_alarm = NULL;
+    if (iot_button_new_gpio_device(&gpio_alarm_cfg, &gpio_alarm_gpio_cfg, &gpio_alarm) != ESP_OK || gpio_alarm == NULL)
     {
         ESP_LOGE(__func__, "Alarm input create failed");
+        return;
     }
 
-    iot_button_register_cb(gpio_alarm, BUTTON_PRESS_UP, alarm_input_deactive_cb, NULL);
-    iot_button_register_cb(gpio_alarm, BUTTON_PRESS_DOWN, alarm_input_active_cb, NULL);
+    iot_button_register_cb(gpio_alarm, BUTTON_PRESS_UP, NULL, alarm_input_deactive_cb, NULL);
+    iot_button_register_cb(gpio_alarm, BUTTON_PRESS_DOWN, NULL, alarm_input_active_cb, NULL);
 }
 
 static void alarm_input_active_cb(void *arg, void *usr_data)
@@ -169,24 +169,24 @@ static void alarm_input_deactive_cb(void *arg, void *usr_data)
 
 void register_button(int pin)
 {
-    button_config_t gpio_btn_cfg = {
-        .type = BUTTON_TYPE_GPIO,
+    const button_config_t gpio_btn_cfg = {
         .long_press_time = LONG_PRESS_TIME,
         .short_press_time = SHORT_PRESS_TIME,
-        .gpio_button_config = {
-            .gpio_num = pin,
-            .active_level = 0,
-        },
+    };
+    const button_gpio_config_t gpio_btn_gpio_cfg = {
+        .gpio_num = pin,
+        .active_level = 0,
     };
 
-    button_handle_t gpio_btn = iot_button_create(&gpio_btn_cfg);
-    if (NULL == gpio_btn)
+    button_handle_t gpio_btn = NULL;
+    if (iot_button_new_gpio_device(&gpio_btn_cfg, &gpio_btn_gpio_cfg, &gpio_btn) != ESP_OK || gpio_btn == NULL)
     {
         ESP_LOGE(__func__, "Button on pin %d create failed", pin);
+        return;
     }
 
-    iot_button_register_cb(gpio_btn, BUTTON_SINGLE_CLICK, button_single_click_cb, NULL);
-    iot_button_register_cb(gpio_btn, BUTTON_LONG_PRESS_START, button_long_press_cb, NULL);
+    iot_button_register_cb(gpio_btn, BUTTON_SINGLE_CLICK, NULL, button_single_click_cb, NULL);
+    iot_button_register_cb(gpio_btn, BUTTON_LONG_PRESS_START, NULL, button_long_press_cb, NULL);
     ESP_LOGI(__func__, "Button on pin %d registered", pin);
 }
 
