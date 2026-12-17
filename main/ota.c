@@ -72,7 +72,7 @@ bool ota_write(const uint8_t *data, size_t size, bool flush)
     }
 
     zlib_stream.avail_in = size;
-    zlib_stream.next_in = data;
+    zlib_stream.next_in = (Bytef *)data;
 
     do {
         zlib_stream.avail_out = sizeof(buf);

@@ -46,7 +46,7 @@ extern "C"
     void update_attributes(attribute_t attribute);
     void send_bin_cfg_option(int endpoint, bool value);
     void send_alarm_state(bool alarm);
-    void force_update();
+    void force_update(void *pvParameters);
     void read_server_time();
 
     static void esp_zb_task(void *pvParameters);

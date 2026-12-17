@@ -48,7 +48,7 @@ static void reportAttribute(uint8_t endpoint, uint16_t clusterID, uint16_t attri
         .address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT,
         .clusterID = clusterID,
         .attributeID = attributeID,
-        .cluster_role = ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+        .direction = ESP_ZB_ZCL_CMD_DIRECTION_TO_CLI,
     };
     esp_zb_zcl_attr_t *value_r = esp_zb_zcl_get_attribute(endpoint, clusterID, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE, attributeID);
     memcpy(value_r->data_p, value, value_length);
@@ -90,7 +90,7 @@ void update_attributes(attribute_t attribute)
 }
 
 /* Task for update all values value */
-void force_update()
+void force_update(void *pvParameters)
 {
     while (1)
     {
