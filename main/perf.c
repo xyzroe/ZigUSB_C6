@@ -7,6 +7,7 @@
 #include "button_gpio.h"
 #include "ina219.h"
 #include "string.h"
+#include "esp_timer.h"
 
 #include "main.h"
 #include "const.h"
@@ -16,6 +17,29 @@
 
 /* Last USB state written to NVS; -1 = unknown */
 static int usb_persisted_state = -1;
+/* Set while the boot-time power-on rule result is not yet persisted */
+static bool usb_boot_persist_pending = false;
+/* Set while init_outputs() applies the power-on rule */
+static bool usb_applying_boot_rule = false;
+
+/* Persist the USB state only if it differs from what is in NVS */
+static void usb_persist_state(bool state)
+{
+    if (usb_persisted_state != (int)state && write_NVS("USB_state", state))
+    {
+        usb_persisted_state = state;
+    }
+}
+
+/* Power stayed up long enough after boot: commit the boot-rule state */
+static void usb_boot_persist_cb(void *arg)
+{
+    if (usb_boot_persist_pending)
+    {
+        usb_boot_persist_pending = false;
+        usb_persist_state(data.USB_state);
+    }
+}
 
 void init_outputs()
 {
@@ -36,6 +60,10 @@ void init_outputs()
     gpio_pullup_en(USB_GPIO);
     /* data.USB_state holds the state persisted before power loss */
     usb_persisted_state = data.USB_state;
+    /* The state applied by the power-on rule is persisted only after
+       power has been stable for USB_BOOT_PERSIST_DELAY_US. A plug-in bounce
+       (several resets in a row) would otherwise toggle twice. */
+    usb_applying_boot_rule = true;
     switch (data.start_up_on_off)
     {
     case 0:
@@ -52,6 +80,14 @@ void init_outputs()
         break;
     default:
         break;
+    }
+    usb_applying_boot_rule = false;
+    usb_boot_persist_pending = true;
+    const esp_timer_create_args_t args = {.callback = usb_boot_persist_cb, .name = "usb_persist"};
+    esp_timer_handle_t timer = NULL;
+    if (esp_timer_create(&args, &timer) != ESP_OK || esp_timer_start_once(timer, USB_BOOT_PERSIST_DELAY_US) != ESP_OK)
+    {
+        usb_boot_persist_cb(NULL); /* fall back to an immediate write */
     }
 }
 
@@ -74,12 +110,11 @@ void usb_driver_set_power(bool state)
     /* Always track the actual output state (command, button or boot rule),
        so "previous" and "toggle" work after any power cycle.
        Write only on change to spare the flash. */
-    if (usb_persisted_state != (int)state)
+    if (!usb_applying_boot_rule)
     {
-        if (write_NVS("USB_state", state))
-        {
-            usb_persisted_state = state;
-        }
+        /* command or button: persist now, the deferred boot write is obsolete */
+        usb_boot_persist_pending = false;
+        usb_persist_state(state);
     }
 }
 

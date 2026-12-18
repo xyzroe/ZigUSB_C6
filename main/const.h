@@ -27,8 +27,8 @@
 #define EXT_LED_ENDPOINT 3 /* the endpoint number for the external LED */
 #define INV_USB_ENDPOINT 4 /* the endpoint number for the USB switch (inverted logic) */
 
-#define OTA_FW_VERSION 0x00000133 /* The attribute indicates the version of the firmware */
-#define FW_BUILD_DATE "20241108"  /* The parameter indicates the build date of the firmware */
+#define OTA_FW_VERSION 0x00005025 /* The attribute indicates the version of the firmware */
+#define FW_BUILD_DATE "20261218"  /* The parameter indicates the build date of the firmware */
 
 /* GPIO configuration */
 #define BTN_GPIO_1 5                 /* Button from v0.3 */
@@ -47,6 +47,7 @@
 #define INA219_INTERVAL 1000             /* Reading interval */
 #define CPU_TEMP_INTERVAL 10000          /* Reading interval */
 #define LONG_PRESS_TIME 5000             /* to make factory reset */
+#define USB_BOOT_PERSIST_DELAY_US (5 * 1000 * 1000) /* power-on rule state is saved after 5 s of stable power */
 #define SHORT_PRESS_TIME 150             /* to toggle USB power */
 #define UPDATE_ATTRIBUTE_INTERVAL 600000 /* 10 minutes to FORCE update all states */
 #define WAIT_BEFORE_FIRST_UPDATE 15000   /* 15 seconds to wait before first update */
