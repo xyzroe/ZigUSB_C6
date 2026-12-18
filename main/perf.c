@@ -14,6 +14,9 @@
 #include "tools.h"
 #include "zigbee.h"
 
+/* Last USB state written to NVS; -1 = unknown */
+static int usb_persisted_state = -1;
+
 void init_outputs()
 {
     ESP_LOGI(__func__, "setup LEDs gpios");
@@ -31,6 +34,8 @@ void init_outputs()
     gpio_reset_pin(USB_GPIO);
     gpio_set_direction(USB_GPIO, GPIO_MODE_OUTPUT);
     gpio_pullup_en(USB_GPIO);
+    /* data.USB_state holds the state persisted before power loss */
+    usb_persisted_state = data.USB_state;
     switch (data.start_up_on_off)
     {
     case 0:
@@ -66,9 +71,15 @@ void usb_driver_set_power(bool state)
     ext_led_action(state);
     ESP_LOGI(__func__, "Setting USB power to %d", state);
     data.USB_state = state;
-    if (data.start_up_on_off > 1)
+    /* Always track the actual output state (command, button or boot rule),
+       so "previous" and "toggle" work after any power cycle.
+       Write only on change to spare the flash. */
+    if (usb_persisted_state != (int)state)
     {
-        write_NVS("USB_state", state);
+        if (write_NVS("USB_state", state))
+        {
+            usb_persisted_state = state;
+        }
     }
 }
 
